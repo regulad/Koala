@@ -25,7 +25,7 @@ repos:
   # cargo-deny at this revision in an environment of its own, so it needs no
   # install, and Dependabot's pre-commit updates move it.
   - repo: https://github.com/EmbarkStudios/cargo-deny
-    rev: bca0dde53651ee946720e4540b5ce2610bec8f06  # frozen: 0.20.2
+    rev: 6d512893fcfea934e8e69c5df44132a4970c42d0  # frozen: 0.22.0
     hooks:
       - id: cargo-deny
         name: cargo deny
