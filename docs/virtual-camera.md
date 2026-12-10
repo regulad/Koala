@@ -11,17 +11,25 @@ camera" is on, its default.
 iPhone ──HEVC over RTP, LLW──▶ Koala (decode.rs: HEVC to NV12)
                                  │ writes each picture
                                  ▼
-             shared memory, Global\Koala.Camera.1.<SID>   (koala-vcam: frames.rs)
+         shared memory, Global\Koala.Camera.2.<SID>.iphone   (win-vcam: frames)
                                  │ reads the latest
                                  ▼
  Windows' camera service (Frame Server, LocalService, session 0)
-   └─ koala_vcam_source.dll: the media source             (koala-vcam-source)
+   └─ koala_vcam_source.dll: win-vcam-source, as Koala's  (koala-vcam-source)
                                  │
                                  ▼
                      apps: Camera, browsers, OBS, …
 ```
 
 ## The pieces
+
+The camera itself, its shared memory and its media source, is win-vcam-rs's
+(`regulad/win-vcam-rs`, at the commit `Cargo.toml` takes), whose AGENTS.md
+says how it works, how a source is installed, what was tried, and what's
+open. Koala's two crates give it Koala's own: `koala-vcam` its class
+(`koala_vcam::IDENTITY`, the one Koala has always registered) and its one
+camera (`koala_vcam::FORMAT`), and `koala-vcam-source` the DLL that exports
+the source, with Koala's diagnostics.
 
 - **Decoding** (`crates/koala/src/decode.rs`): Windows' HEVC decoder (Media
   Foundation; Microsoft's HEVC Video Extensions), on the GPU where it takes a
@@ -36,9 +44,10 @@ iPhone ──HEVC over RTP, LLW──▶ Koala (decode.rs: HEVC to NV12)
   tells the camera every half second that it's still there, so the camera
   holds the last picture until the session ends; an app that opens the
   camera meanwhile gets that picture.
-- **The camera** (`crates/koala-vcam`, `VirtualCamera`): made with
-  `MFCreateVirtualCamera` for the current user, for as long as Koala runs
-  (a session camera). Koala gives it the user's SID as an attribute.
+- **The camera** (`koala_vcam::start`): win-vcam's `VirtualCamera`, made
+  for the current user, for as long as Koala runs. Koala also tells its
+  source, among the camera's attributes, whether its user allows diagnostics
+  (`koala_vcam::DIAGNOSTICS_ALLOWED`).
   - **With the connection:** the tray makes it as an iPhone pairs, before
     the session's camera stream starts, named after the iPhone (its name is
     fixed when it's made), and removes it when the connection ends: apps
@@ -49,70 +58,35 @@ iPhone ──HEVC over RTP, LLW──▶ Koala (decode.rs: HEVC to NV12)
     where any app may read it. Koala's diagnostics leave names out.
   - **"Stream camera"**, in the tray's Options: off, there's no camera, and
     sessions don't ask the iPhone for its camera.
-- **The shared memory** (`crates/koala-vcam/src/frames.rs`): made by the
-  source, since only a process in session 0 can make an object in the
-  global namespace, and allowed to the system, LocalService and that SID.
-- **The media source** (`crates/koala-vcam-source`): a COM DLL the camera
-  service loads. One stream, NV12 1920×1080 at 30 a second, BT.709 in
-  limited range. It answers the service's requests with the latest picture,
-  and with black once Koala has gone quiet for 2 s, in samples of its own in
-  memory: it touches no GPU. It logs what it does to `koala-vcam.log` in the
-  service's temporary directory
+- **The media source's log** is `koala-vcam.log`, in the camera service's
+  temporary directory
   (`C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp`, which takes
   Administrator rights to read).
 
 ## Installing it
 
-The source is a COM class under `HKEY_LOCAL_MACHINE`, since the service reads
-no user's classes, and its DLL must be where LocalService can read it, not in
-a user's profile. So it takes Administrator rights, once. For development and
-trials, `tools/vcam.ps1`, elevated, copies the DLL to `%ProgramData%\Koala`
-and registers it; an installer will do the same.
-
-The DLL loads only what Windows has: the Visual C++ runtime is linked in
-(`crates/koala-vcam-source/build.rs`), and it imports Windows' DLLs alone.
+For development and trials, `tools/vcam.ps1`, elevated, copies the DLL to
+`%ProgramData%\Koala` and registers it; Koala's package (`koala-msi`)
+installs and registers it in `C:\Program Files\Koala`. The DLL links the
+Visual C++ runtime in (`crates/koala-vcam-source/build.rs`), as
+win-vcam-source's documentation says a source's DLL must.
 
 ## Tried (2026-11-21)
+
+The camera's own trials, when its code was Koala's, are in win-vcam-rs's
+AGENTS.md ("What was tried"): the source in-process, `koala vcam --replay
+trial26.mkv` through FFmpeg's DirectShow input, Koala killed, the Camera
+app, and trial 30, which crashed Windows. Koala's own:
 
 - **The decoders:** 1,687 pictures of trial 29's recording, the same from
   both. Windows' on the GPU (an AMD Radeon 8060S) decoded 249 a second,
   FFmpeg's 219: about eight times the camera's rate either way.
-- **The source in-process** (its test): activated with the camera's
-  attributes, it starts, sends black, then Koala's picture byte for byte.
-  The presentation descriptor's stream has to be selected when it's made:
-  `MFCreatePresentationDescriptor` leaves it off, and the service starts
-  nothing.
-- **`koala vcam --replay trial26.mkv`:** the camera listed, and FFmpeg's
-  DirectShow input took 149 pictures in 5 s, 1920×1080, of what the iPhone
-  had recorded. Windows offered it to DirectShow as YUY2, converting.
-- **Koala killed:** the camera went with it.
 - **Trial 31, live (`koala guest --vcam`):** the iPhone's session through the
   camera. 1,678 pictures decoded on the GPU and fed to it, and FFmpeg's
   DirectShow grab took them, a dim room, for the session's length.
-- **The Camera app** opens it, given a GPU device, which the source declines
-  (`crates/koala-vcam-source/src/stream.rs` says why). It can't while
-  another app controls the camera (here, FFmpeg's DirectShow input, which the
-  camera service makes its `MASTER`): it asks a few times in a second, then
-  moves to another camera. Any camera does that; the USB webcam did, held by
-  FFmpeg the same way.
-- **Trial 30 crashed Windows** (bugcheck 0x133, `DPC_WATCHDOG_VIOLATION`).
-  Neither Koala's nor Warlock's, from its dump and the camera service's
-  events:
-  1. FFmpeg held this camera, and opening the Camera app, which couldn't
-     have it, cycled through the others;
-  2. the built-in camera's stream (`DISPLAY\AMDISP_01`, on the AMD GPU's
-     image processor) hung in Stop on a locked device
-     (`MF_E_DXGI_VIDEO_DEVICE_LOCKED`), until the camera service's watchdog
-     asked for a live kernel dump, 20 s later;
-  3. the dump's gathering of the processors (`nt!IopLiveDumpCorralDpc`)
-     waited 20 s on one running WSL's virtual machine
-     (`winhvr!WinHvpVpDispatchLoop` in `vmmemWSL`), and the DPC watchdog
-     stopped Windows. The same stack, with WSL: microsoft/WSL#10843.
-
-  The AWDL link's collapse in that trial (96% of the video lost, from
-  10 Mbit/s with none) followed the freeze; it wasn't its cause. Trials since
-  have run with WSL off: a live dump then completes, and is kept in
-  `C:\Windows\LiveKernelReports`, naming what asked for it.
+- **Trial 30's AWDL link** collapsed (96% of the video lost, from 10 Mbit/s
+  with none) after Windows froze; it wasn't the crash's cause. Koala's trials
+  since have run with WSL off (`AGENTS.md`).
 - **The source's diagnostics** (`crates/koala-vcam-source/src/diagnostics.rs`;
   PLAN.md, "Diagnostics"): a trial build, with an event of its own on
   starting, under `koala vcam` with `DO_NOT_TRACK=0`, opened by FFmpeg.
@@ -124,27 +98,9 @@ The DLL loads only what Windows has: the Visual C++ runtime is linked in
   - The camera service then served FFmpeg as before: 92 pictures in 4 s,
     none failed.
 
-## Prior art
-
-Followed, both MIT: Microsoft's [Windows-Camera
-`Samples/VirtualCamera`](https://github.com/microsoft/Windows-Camera)
-(`SimpleMediaSource`, `SimpleMediaStream`: events, attributes, the sensor
-profile, the allocator) and Simon Mourier's
-[VCamSample](https://github.com/smourier/VCamSample) (registration, the
-activator, where the DLL can live). The contract is Microsoft's ["Frame Server
-Custom Media
-Source"](https://learn.microsoft.com/windows-hardware/drivers/stream/frame-server-custom-media-source).
-For the shared memory: [DeskCam](https://github.com/sinnafuls/rust-virtual-cam)
-(Rust, windows-rs 0.62; read, not copied: it has no licence file) and
-[VL.Video.VirtualCamera](https://github.com/bj-rn/VL.Video.VirtualCamera)
-(MIT), whose sources make a `Global\` section that the app opens.
-
 ## Open
 
-- **Formats:** NV12 alone so far. Apps that want others (YUY2, RGB32 for
-  some DirectShow ones) are untried; Windows converted to YUY2 for FFmpeg.
-- **Apps:** Windows' Camera works, and FFmpeg's DirectShow input; browsers,
-  Teams and the like are untried. Teams showed another virtual camera's
-  preview but sent nothing (VCamSample's notes).
+The camera's open questions (other formats, other apps) are win-vcam-rs's.
+
 - **Lost packets:** the iPhone sends one keyframe a session, so a picture
   lost spoils those after it until the end. An RTCP PLI or FIR is untried.

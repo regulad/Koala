@@ -61,7 +61,7 @@ impl Feed {
             software: crate::settings::software_decoding(),
             decoder: None,
             parameters: [None, None, None],
-            names: Names::for_user(&sid),
+            names: koala_vcam::names(&sid)?,
             writer: None,
             looked: None,
             last: None,

@@ -31,6 +31,11 @@ koala-vcam = { path = "crates/koala-vcam", version = "2026.11.22" }
 # skip (rust-lang/cargo#4247); the build caches that checkout.
 warlock-client = { git = "https://github.com/regulad/Warlock", rev = "221ffe8a7210edf0f0658936fded1b018e96d561", version = "0.2.6" } # v0.2.6
 warlock-msi-kit = { git = "https://github.com/regulad/Warlock", rev = "221ffe8a7210edf0f0658936fded1b018e96d561", version = "0.2.6" } # v0.2.6
+# The virtual camera (docs/virtual-camera.md): win-vcam-rs (AGPL-3.0-or-later),
+# where koala-vcam and koala-vcam-source moved to be any app's (Parker,
+# 2026-12-10), at a commit of its master: it isn't on crates.io yet.
+win-vcam = { git = "https://github.com/regulad/win-vcam-rs", rev = "ac2428f18797a8adb2c1c1c88baf3d0236ea5cff", version = "0.1.0" }
+win-vcam-source = { git = "https://github.com/regulad/win-vcam-rs", rev = "ac2428f18797a8adb2c1c1c88baf3d0236ea5cff", version = "0.1.0" }
 
 aes = "0.9.4"
 apple-opack = "1.1.0"
@@ -74,8 +79,6 @@ tokio = "1.54.1"
 # set (MIT OR Apache-2.0; tokio's own, already in Cargo.lock; 13 July 2026).
 socket2 = "0.6.5"
 windows = "0.62.2"
-# windows' COM support, for implementing interfaces (koala-vcam).
-windows-core = "0.62.2"
 # WinUI 3 for koala-tray (PLAN.md, "UI"): windows-rs's Reactor, a preview.
 # From master at a commit at least two weeks old: its last release
 # (0.100.0, 2026-09-03) has no notification icon. Needs the Windows App

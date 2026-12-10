@@ -17,7 +17,7 @@
 //!   the console tool;
 //! - FFmpeg's DLLs, which both link, and FFmpeg's licence;
 //! - `koala_vcam_source.dll`, registered as the camera's COM class
-//!   ([`koala_vcam::CLSID`]) under `HKEY_LOCAL_MACHINE`, the same keys its
+//!   ([`koala_vcam::IDENTITY`]) under `HKEY_LOCAL_MACHINE`, the same keys its
 //!   own `DllRegisterServer` writes. Windows' camera service, which loads it
 //!   as LocalService, is stopped as it's installed or removed, so that it
 //!   lets go of an old copy; Windows starts it again when an app next wants
@@ -249,14 +249,22 @@ fn tables(
     all.push(file_table(files));
     all.push(media_table(CABINET, files.len()));
 
-    // The camera's COM class, as its DllRegisterServer writes it.
-    let class = format!(r"Software\Classes\CLSID\{}", koala_vcam::clsid_string());
-    let server = format!(r"{class}\InprocServer32");
+    // The camera's COM class, as its DllRegisterServer writes it, from the
+    // same functions (win-vcam-source's).
+    let identity = koala_vcam::IDENTITY;
+    let (class, server) = (identity.class_key(), identity.server_key());
     let mut registry = schema::registry();
     registry
-        .row(vec![s("CameraClass"), n(HKLM), s(&class), None, s(koala_vcam::CLASS_NAME), s("Camera")])
+        .row(vec![s("CameraClass"), n(HKLM), s(&class), None, s(identity.name), s("Camera")])
         .row(vec![s("CameraServer"), n(HKLM), s(&server), None, s("[#koala_vcam_source.dll]"), s("Camera")])
-        .row(vec![s("CameraThreading"), n(HKLM), s(&server), s("ThreadingModel"), s("Both"), s("Camera")]);
+        .row(vec![
+            s("CameraThreading"),
+            n(HKLM),
+            s(&server),
+            s("ThreadingModel"),
+            s(koala_vcam::THREADING_MODEL),
+            s("Camera"),
+        ]);
     all.push(registry);
 
     let mut service_control = schema::service_control();
@@ -721,25 +729,20 @@ mod tests {
     }
 
     /// The camera's registration is its DLL's own: the class under the
-    /// CLSID, its server the installed DLL, both apartments.
+    /// CLSID, its server the installed DLL, both apartments. The DLL's
+    /// `DllRegisterServer` (win-vcam-source's) writes its keys from the same
+    /// functions of the same identity.
     #[test]
     fn the_camera_is_registered_as_its_dll_registers_itself() {
         let all = all();
         let registry = rows(&all, "Registry");
-        let clsid = koala_vcam::clsid_string();
         let values: Vec<(Option<&str>, Option<&str>, Option<&str>)> =
             registry.iter().map(|r| (r[2].as_deref(), r[3].as_deref(), r[4].as_deref())).collect();
-        let class = format!(r"Software\Classes\CLSID\{clsid}");
+        let class = r"Software\Classes\CLSID\{08227305-3597-4CCA-B439-905A2395C9EF}";
         let server = format!(r"{class}\InprocServer32");
-        assert!(values.contains(&(Some(&class), None, Some(koala_vcam::CLASS_NAME))));
+        assert!(values.contains(&(Some(class), None, Some("Koala's virtual camera"))));
         assert!(values.contains(&(Some(&server), None, Some("[#koala_vcam_source.dll]"))));
         assert!(values.contains(&(Some(&server), Some("ThreadingModel"), Some("Both"))));
-        // And the DLL's own registration writes these keys too.
-        let dll =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../koala-vcam-source/src/lib.rs"))
-                .unwrap();
-        assert!(dll.contains(r#"format!(r"Software\Classes\CLSID\{}", clsid_string())"#));
-        assert!(dll.contains(r#"set(&server, Some("ThreadingModel"), "Both")"#));
     }
 
     /// Without Warlock or usbip-win2 the install stops, saying which and how

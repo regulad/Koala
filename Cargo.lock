@@ -1245,8 +1245,8 @@ dependencies = [
 name = "koala-vcam"
 version = "2026.11.22+1"
 dependencies = [
+ "win-vcam",
  "windows",
- "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -1256,8 +1256,8 @@ dependencies = [
  "koala-diagnostics",
  "koala-vcam",
  "sentry",
+ "win-vcam-source",
  "windows",
- "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -2796,6 +2796,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e49d0e65abc00c142e8f9428da991da9f1a250c39be97459901eb12b9b49f62a"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "win-vcam"
+version = "0.1.0"
+source = "git+https://github.com/regulad/win-vcam-rs?rev=ac2428f18797a8adb2c1c1c88baf3d0236ea5cff#ac2428f18797a8adb2c1c1c88baf3d0236ea5cff"
+dependencies = [
+ "windows",
+]
+
+[[package]]
+name = "win-vcam-source"
+version = "0.1.0"
+source = "git+https://github.com/regulad/win-vcam-rs?rev=ac2428f18797a8adb2c1c1c88baf3d0236ea5cff#ac2428f18797a8adb2c1c1c88baf3d0236ea5cff"
+dependencies = [
+ "win-vcam",
+ "windows",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

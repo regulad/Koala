@@ -3,8 +3,9 @@ software built into Koala's programs, for the tray's About window.
 
 usage: python -I tools/third_party_notices.py  (from the repository root)
 
-Walks `cargo metadata` for Windows from the `koala` package through normal
-dependencies (not build or dev ones, which aren't built in) and collects each
+Walks `cargo metadata` for Windows from the packages the installer ships
+(SHIPPED) through normal dependencies (not build or dev ones, which aren't
+built in) and collects each
 package's licence files, deduplicated: identical texts appear once, and each
 package names the ones it ships. C code a crate builds in, which its own
 licence files don't cover, is listed in VENDORED.
@@ -22,10 +23,15 @@ TARGET = "x86_64-pc-windows-msvc"
 LICENCE_PREFIXES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 # Licence files of C code built into a crate, under its directory.
 VENDORED = {"opusic-sys": ["opus/COPYING"]}
-# Where Warlock's crates come from, as Cargo.toml takes them: offered under
-# GPL-2.0-only OR AGPL-3.0-or-later, with no licence files of their own, and
-# taken under the AGPL, Koala's own licence.
-OWN_SOURCES = ("git+https://github.com/regulad/Warlock",)
+# The packages whose programs the installer ships: the app's (`koala.exe`
+# and `koala-tray.exe`) and the camera's media source
+# (`koala_vcam_source.dll`).
+SHIPPED = ("koala", "koala-vcam-source")
+# Where Parker's own crates come from, as Cargo.toml takes them, with no
+# licence files of their own, and taken under the AGPL, Koala's own licence:
+# Warlock's, offered under GPL-2.0-only OR AGPL-3.0-or-later, and
+# win-vcam-rs's, under AGPL-3.0-or-later.
+OWN_SOURCES = ("git+https://github.com/regulad/Warlock", "git+https://github.com/regulad/win-vcam-rs")
 # Libraries the programs load at run time, which no crate ships: name, the
 # file naming the build, licence, source, licence files (all under the
 # repository). FFmpeg is BtbN's LGPL build, which is LGPL version 3
@@ -61,8 +67,8 @@ def main():
     packages = {p["id"]: p for p in meta["packages"]}
     members = set(meta["workspace_members"])
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    start = next(i for i in members if packages[i]["name"] == "koala")
-    seen, todo = set(), [start]
+    seen, todo = set(), [i for i in members if packages[i]["name"] in SHIPPED]
+    assert len(todo) == len(SHIPPED), "a package in SHIPPED isn't in the workspace"
     while todo:
         node = nodes[todo.pop()]
         for dep in node["deps"]:

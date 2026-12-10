@@ -1,21 +1,11 @@
 [package]
 name = "koala-vcam"
-description = "Koala's virtual camera, Koala's side: its identity, the pictures' shared memory, and making the camera"
+description = "Koala's virtual camera, Koala's side: its identity, which its media source shares, on win-vcam"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
 [dependencies]
-windows-core.workspace = true
-windows = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Media_MediaFoundation",
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    "Win32_System_Com",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Memory",
-    "Win32_System_SystemInformation",
-    "Win32_System_Threading",
-] }
+win-vcam.workspace = true
+windows = { workspace = true, features = ["Win32_Media_MediaFoundation"] }
