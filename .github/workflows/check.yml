@@ -30,6 +30,13 @@ jobs:
       # ffmpeg-sys-next generates its bindings with bindgen, which loads
       # libclang: the runner's LLVM has it.
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # The cargo-about that koala-msi writes the third-party notices with
+      # (crates/koala-msi/src/notices.rs), which its tests run: its
+      # x86_64-pc-windows-msvc archive's SHA-256, GitHub's digest of the
+      # asset for 0.9.3, read through its API on 2026-12-11. build.yml's
+      # Package job pins the same.
+      ABOUT_VERSION: 0.9.3
+      ABOUT_SHA256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
     steps:
       # The tree is LF throughout; Windows runners would check it out CRLF.
       - name: Line endings
@@ -69,5 +76,35 @@ jobs:
         run: python -m pip install "pre-commit==$env:PRE_COMMIT_VERSION"
       - name: Hooks
         run: python -m pre_commit run --all-files --show-diff-on-failure
+      # cargo-about, as pinned above, in a cache of its own, which build.yml's
+      # Package job reads too. Only a push to master saves it.
+      - name: Restore cargo-about
+        id: about
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\cargo-about
+          key: cargo-about-${{ runner.os }}-${{ env.ABOUT_SHA256 }}
+      - name: cargo-about
+        shell: pwsh
+        run: |
+          $tools = "$env:RUNNER_TEMP\cargo-about"
+          $about = "cargo-about-$env:ABOUT_VERSION-x86_64-pc-windows-msvc"
+          if (-not (Test-Path "$tools\$about\cargo-about.exe")) {
+            New-Item -ItemType Directory -Force $tools | Out-Null
+            $url = "https://github.com/EmbarkStudios/cargo-about/releases/download/$env:ABOUT_VERSION/$about.tar.gz"
+            $file = Join-Path $tools "$about.tar.gz"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne $env:ABOUT_SHA256) { throw "$url has SHA-256 $hash, not the pinned $env:ABOUT_SHA256" }
+            tar -xf $file -C $tools
+            Remove-Item $file
+          }
+          "$tools\$about" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Save cargo-about
+        if: github.ref == 'refs/heads/master' && steps.about.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\cargo-about
+          key: ${{ steps.about.outputs.cache-primary-key }}
       - name: Tests
         run: cargo test --workspace --locked

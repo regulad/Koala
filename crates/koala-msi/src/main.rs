@@ -22,7 +22,9 @@
 //!   as LocalService, is stopped as it's installed or removed, so that it
 //!   lets go of an old copy; Windows starts it again when an app next wants
 //!   a camera (`tools/vcam.ps1` does the same for development);
-//! - Koala's licence, its privacy policy and the third-party notices.
+//! - Koala's licence, its privacy policy and the third-party notices
+//!   ([`notices`]), which it writes into `target/release` with the binaries,
+//!   where a release build of the tray finds them too.
 //!
 //! It installs only where Koala can run, and says what's missing otherwise
 //! (Parker, 2026-11-21: "reject the install if they're not detected, but
@@ -45,6 +47,7 @@
 //! winget's among them, show none.
 
 mod licence;
+mod notices;
 mod ui;
 
 use std::path::{Path, PathBuf};
@@ -226,7 +229,7 @@ fn tables(
         ("Camera".into(), COMPONENT_CAMERA.into(), "koala_vcam_source.dll".into()),
         ("Licenses".into(), COMPONENT_LICENSES.into(), "LICENSE.md".into()),
         ("Diagnostics".into(), COMPONENT_DIAGNOSTICS.into(), "PRIVACY.md".into()),
-        ("Notices".into(), COMPONENT_NOTICES.into(), "THIRD-PARTY-NOTICES.txt".into()),
+        ("Notices".into(), COMPONENT_NOTICES.into(), notices::FILE.into()),
     ];
     for dll in ffmpeg {
         components.push((file_key(dll), component_guid(dll), file_key(dll)));
@@ -463,6 +466,8 @@ fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
     let product_version = date_product_version(version)?;
     let release = root.join("target").join("release");
     let ffmpeg = ffmpeg_dlls(root)?;
+    let notices = release.join(notices::FILE);
+    std::fs::write(&notices, notices::generate(root)?)?;
     // The File key, the component, the `short|long` name, the source, and
     // whether it's vital.
     let mut payload = vec![
@@ -490,13 +495,7 @@ fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
             false,
         ),
         ("PRIVACY.md".into(), "Diagnostics".into(), "PRIVACY.MD|PRIVACY.md".into(), root.join("PRIVACY.md"), false),
-        (
-            "THIRD-PARTY-NOTICES.txt".into(),
-            "Notices".into(),
-            "NOTICES.TXT|THIRD-PARTY-NOTICES.txt".into(),
-            root.join("crates").join("koala").join("data").join("third-party-notices.txt"),
-            false,
-        ),
+        (notices::FILE.into(), "Notices".into(), format!("NOTICES.TXT|{}", notices::FILE), notices, false),
     ];
     // Short names `FFMPEG1.DLL` and on: they only count where long names
     // don't.
@@ -594,10 +593,15 @@ fn winget(root: &Path, msi: &Path, url: &str, out: Option<PathBuf>) -> Result<()
 const USAGE: &str = "usage: koala-msi [--out PATH] [--no-build] [--version VERSION]\n       \
                      koala-msi winget MSI --installer-url URL [--out DIR]";
 
-fn main() -> Result<()> {
+/// The repository's root.
+fn root() -> std::io::Result<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
     // Without the `\\?\` prefix canonicalize adds, which makecab can't read.
-    let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
+    Ok(PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\")))
+}
+
+fn main() -> Result<()> {
+    let root = root()?;
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "winget") {
         args.next();
