@@ -66,7 +66,7 @@ regex-lite = "0.1.9"
 # native-tls feature bundles Mozilla's roots (webpki-root-certs, under
 # CDLA-Permissive-2.0, which deny.toml doesn't allow). Pinned: 0.49.6 is too
 # new.
-sentry = { version = "=0.49.5", default-features = false, features = ["backtrace", "contexts", "panic", "release-health", "debug-images", "reqwest", "native-tls"] }
+sentry = { version = "=0.49.6", default-features = false, features = ["backtrace", "contexts", "panic", "release-health", "debug-images", "reqwest", "native-tls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"
