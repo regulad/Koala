@@ -674,6 +674,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fe-msi-kit"
+version = "0.4.0"
+source = "git+https://github.com/regulad/fe-msi-kit?rev=1c5b8eb88a46d14fc091f7c93f3479a468bb432a#1c5b8eb88a46d14fc091f7c93f3479a468bb432a"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ffmpeg-next"
 version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1210,10 +1220,10 @@ dependencies = [
 name = "koala-msi"
 version = "2026.11.22+1"
 dependencies = [
+ "fe-msi-kit",
  "koala-diagnostics",
  "koala-vcam",
  "sha2",
- "warlock-msi-kit",
 ]
 
 [[package]]
@@ -2707,15 +2717,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "warlock-msi-kit"
-version = "0.2.6"
-source = "git+https://github.com/regulad/Warlock?rev=221ffe8a7210edf0f0658936fded1b018e96d561#221ffe8a7210edf0f0658936fded1b018e96d561"
-dependencies = [
- "sha2",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

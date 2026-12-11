@@ -1,8 +1,8 @@
 //! koala-msi: builds Koala's Windows Installer package, for winget as
 //! `Regulad.Koala`, as Warlock's is built: with Windows' own tools only, the
 //! Windows Installer API (`msi.dll`) writing the database and `makecab`
-//! packing the files, through Warlock's `warlock-msi-kit` (Parker,
-//! 2026-11-21: shared, not copied).
+//! packing the files, through `fe-msi-kit`, the machinery Warlock's builder
+//! had (Parker, 2026-11-21: shared, not copied).
 //!
 //! ```text
 //! cargo run -p koala-msi [-- --out PATH] [--no-build]
@@ -50,14 +50,14 @@ mod ui;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sha2::{Digest, Sha256};
-use warlock_msi_kit::winget::{self, Dependency, Manifest};
-use warlock_msi_kit::{
+use fe_msi_kit::winget::{self, Dependency, Manifest};
+use fe_msi_kit::{
     COMPONENT_64BIT, Database, HKLM, Payload, Result, SERVICE_STOP_INSTALL, SERVICE_STOP_UNINSTALL, Search, Summary,
     Table, UPGRADE_MAX_INCLUSIVE, UPGRADE_MIGRATE_FEATURES, UPGRADE_MIN_INCLUSIVE, UPGRADE_ONLY_DETECT, VcRuntime,
-    file_table, media_table, n, new_guid, package_properties, product_version, runtime_min, s, schema, sequence,
+    date_product_version, file_table, media_table, n, new_guid, package_properties, runtime_min, s, schema, sequence,
     with_sizes,
 };
+use sha2::{Digest, Sha256};
 
 // GUIDs that never change. Generated once with PowerShell's
 // `[guid]::NewGuid()` on 2026-11-21, while writing this builder.
@@ -111,7 +111,7 @@ const RUNTIME_DLLS: [(&str, &str); 1] = [("VCRUNTIME140", "VCRT140.DLL|vcruntime
 /// The property recording the least runtime version, for `winget`.
 const RUNTIME_MIN_PROPERTY: &str = "KoalaVcRuntimeMin";
 /// The property recording Koala's version, the date, for `winget`: the
-/// ProductVersion can't be it ([`product_version_of`]).
+/// ProductVersion can't be it ([`date_product_version`]).
 const VERSION_PROPERTY: &str = "KoalaVersion";
 
 /// As the winget package's publisher, as Warlock's.
@@ -169,7 +169,7 @@ fn ffmpeg_dlls(root: &Path) -> Result<Vec<(String, PathBuf)>> {
 }
 
 /// Every table, filled in. `version` is Koala's, a date, and
-/// `product_version` the package's ([`product_version_of`]); `ffmpeg` are
+/// `product_version` the package's ([`date_product_version`]); `ffmpeg` are
 /// the FFmpeg DLLs' names, each its own component; `runtime_min` is the
 /// least Visual C++ runtime version (`14.50`) the programs need.
 fn tables(
@@ -364,7 +364,7 @@ fn tables(
         ("ExecuteAction", None, 1300),
     ]
     .into_iter()
-    .chain(warlock_msi_kit::ui::sequence(ui::FIRST))
+    .chain(fe_msi_kit::ui::sequence(ui::FIRST))
     .collect();
     all.push(sequence("InstallUISequence", &ui_sequence));
     all.push(sequence(
@@ -456,39 +456,11 @@ fn koala_version() -> String {
     koala_diagnostics::version()
 }
 
-/// winget's version for one of Koala's: a later release of the day as a
-/// fourth number, `2026.11.22.1`. winget takes `22_1` for 22 with a suffix,
-/// which it ranks below 22 itself, as a pre-release (its `Version::Part`),
-/// so `2026.11.22_1` would come before `2026.11.22`; a fourth part of 1
-/// comes after.
-fn winget_version(version: &str) -> String {
-    version.replacen('_', ".", 1)
-}
-
-/// The ProductVersion Windows Installer takes for a version of Koala's: a
-/// date, year.month.day, or a later package of the same day, `_` and its
-/// number, as `2026.11.22_1` (Parker, 2026-11-22, for a test). A
-/// ProductVersion is at most 255.255.65535, so it's the year less 2000, the
-/// month, and the day times 100 plus that number: `26.11.2200` for
-/// `2026.11.22`, `26.11.2201` for `2026.11.22_1`. Upgrades compare them, and
-/// they keep the order: until 2255, and up to `_99`. (2026.11.22, the first
-/// release, recorded `26.11.22`, below them all.)
-fn product_version_of(version: &str) -> Result<String> {
-    let bad = || format!("{version} isn't a date, year.month.day, from 2000, maybe with _1 to _99");
-    let (date, number) = match version.split_once('_') {
-        Some((date, n)) => (date, n.parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or_else(bad)?),
-        None => (version, 0),
-    };
-    let parts: Vec<u32> = date.split('.').map(str::parse).collect::<std::result::Result<_, _>>().map_err(|_| bad())?;
-    let [year, month, day] = parts[..] else { return Err(bad().into()) };
-    if !(2000..=2255).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return Err(bad().into());
-    }
-    Ok(product_version(&format!("{}.{month}.{}", year - 2000, day * 100 + number))?.to_string())
-}
-
 fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
-    let product_version = product_version_of(version)?;
+    // `26.11.2200` for `2026.11.22`, `26.11.2201` for `2026.11.22_1`
+    // (Parker, 2026-11-22, for a test): above the first release's recorded
+    // `26.11.22`, in the dates' order.
+    let product_version = date_product_version(version)?;
     let release = root.join("target").join("release");
     let ffmpeg = ffmpeg_dlls(root)?;
     // The File key, the component, the `short|long` name, the source, and
@@ -580,11 +552,12 @@ fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
 fn winget(root: &Path, msi: &Path, url: &str, out: Option<PathBuf>) -> Result<()> {
     let p = package_properties(msi)?;
     let get = |k: &str| p.get(k).map(String::as_str).ok_or_else(|| format!("{}: no {k} property", msi.display()));
-    // Koala's version, the date, which winget carries as its own
-    // (`winget_version`); winget knows the installed product by its
-    // ProductVersion.
+    // Koala's version, the date, which winget carries as its own, a later
+    // release of the day as a fourth number (`2026.11.22.1`), which winget
+    // ranks after the day's first; winget knows the installed product by
+    // its ProductVersion.
     let version = get(VERSION_PROPERTY)?;
-    let winget = winget_version(version);
+    let winget = winget::date_package_version(version);
     let runtime = VcRuntime { dlls: &RUNTIME_DLLS, min: get(RUNTIME_MIN_PROPERTY)?.to_string() };
     let dependencies = [
         runtime.dependency(),
@@ -652,7 +625,7 @@ fn main() -> Result<()> {
             _ => return Err(format!("unknown argument {a}\n{USAGE}").into()),
         }
     }
-    product_version_of(&version)?;
+    date_product_version(&version)?;
     if !no_build {
         let status = Command::new("cargo")
             .args(["build", "--release", "-p", "koala", "-p", "koala-vcam-source"])
@@ -680,14 +653,15 @@ mod tests {
     }
 
     /// A date's ProductVersion, and a later package's of the same day, in
-    /// their order; anything else, refused.
+    /// their order; anything else, refused. The kit maps them; this holds
+    /// it to what Koala's releases have recorded.
     #[test]
     fn dates_are_product_versions() {
-        assert_eq!(product_version_of("2026.11.22").unwrap(), "26.11.2200");
-        assert_eq!(product_version_of("2026.11.22_1").unwrap(), "26.11.2201");
-        assert_eq!(product_version_of("2027.1.5").unwrap(), "27.1.500");
+        assert_eq!(date_product_version("2026.11.22").unwrap(), "26.11.2200");
+        assert_eq!(date_product_version("2026.11.22_1").unwrap(), "26.11.2201");
+        assert_eq!(date_product_version("2027.1.5").unwrap(), "27.1.500");
         let own = koala_version();
-        assert!(product_version_of(&own).is_ok(), "Koala's own version, {own}, is a date");
+        assert!(date_product_version(&own).is_ok(), "Koala's own version, {own}, is a date");
         for bad in [
             "0.0.0",
             "2026.13.1",
@@ -700,18 +674,18 @@ mod tests {
             "2026.11.22_100",
             "2026.11.22_x",
         ] {
-            assert!(product_version_of(bad).is_err(), "{bad}");
+            assert!(date_product_version(bad).is_err(), "{bad}");
         }
         // Upgrades compare them as numbers, part by part: from the first
         // release's 26.11.22 on.
         let as_numbers = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap()).collect::<Vec<_>>();
         let later = ["2026.11.22", "2026.11.22_1", "2026.11.22_2", "2026.11.23", "2026.12.1", "2027.1.1"]
-            .map(|d| as_numbers(&product_version_of(d).unwrap()));
+            .map(|d| as_numbers(&date_product_version(d).unwrap()));
         let order: Vec<Vec<u32>> = std::iter::once(as_numbers("26.11.22")).chain(later).collect();
         assert!(order.is_sorted(), "{order:?}");
     }
 
-    fn rows<'a>(all: &'a [Table], name: &str) -> &'a [Vec<warlock_msi_kit::Cell>] {
+    fn rows<'a>(all: &'a [Table], name: &str) -> &'a [Vec<fe_msi_kit::Cell>] {
         &all.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}")).rows
     }
 
@@ -797,8 +771,8 @@ mod tests {
     /// which winget ranks after the day's first; a date alone as it is.
     #[test]
     fn winget_ranks_a_later_release_of_the_day_after_the_first() {
-        assert_eq!(winget_version("2026.11.22"), "2026.11.22");
-        assert_eq!(winget_version("2026.11.22_1"), "2026.11.22.1");
+        assert_eq!(winget::date_package_version("2026.11.22"), "2026.11.22");
+        assert_eq!(winget::date_package_version("2026.11.22_1"), "2026.11.22.1");
     }
 
     /// The old version is removed once the new one is in, between
@@ -819,6 +793,6 @@ mod tests {
 
     #[test]
     fn every_dialog_is_well_formed() {
-        warlock_msi_kit::ui::check(&ui::build("{\\rtf1 x}", "{\\rtf1 y}").into_tables()).unwrap();
+        fe_msi_kit::ui::check(&ui::build("{\\rtf1 x}", "{\\rtf1 y}").into_tables()).unwrap();
     }
 }

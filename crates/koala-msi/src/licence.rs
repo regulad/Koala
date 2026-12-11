@@ -1,11 +1,11 @@
 //! The licence page's text: which part of Koala is under which licence,
 //! then the licences themselves, from the repository's files; and the
-//! privacy page's, `PRIVACY.md`. `warlock_msi_kit::rtf` makes them the RTF
+//! privacy page's, `PRIVACY.md`. `fe_msi_kit::rtf` makes them the RTF
 //! a ScrollableText control shows.
 
 use std::path::Path;
 
-use warlock_msi_kit::{Result, rtf as convert};
+use fe_msi_kit::{Result, rtf as convert};
 
 /// What the page says before the licences.
 const INTRO: [&str; 4] = [

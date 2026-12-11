@@ -1,5 +1,5 @@
 //! The package's own pages, for an install started by hand (winget's silent
-//! installs never show them), `warlock_msi_kit::ui`'s standard ones in
+//! installs never show them), `fe_msi_kit::ui`'s standard ones in
 //! Koala's words:
 //!
 //! - Licences ([`crate::licence`]). It asks nothing: the AGPL and the LGPL
@@ -11,7 +11,7 @@
 //!   cancelling; the error dialog Windows Installer reports through.
 //! - Repair or remove, when the package is opened again on a PC that has it.
 
-use warlock_msi_kit::ui::{Ends, Step, Ui};
+use fe_msi_kit::ui::{Ends, Step, Ui};
 
 /// The first page of an install.
 pub const FIRST: &str = "LicenseDlg";

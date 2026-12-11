@@ -1,6 +1,6 @@
 [package]
 name = "koala-msi"
-description = "Builds Koala's MSI with Windows' own Windows Installer API and makecab, no installer toolchain, on Warlock's warlock-msi-kit"
+description = "Builds Koala's MSI with Windows' own Windows Installer API and makecab, no installer toolchain, on fe-msi-kit"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,10 +8,10 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+fe-msi-kit.workspace = true
 # Koala's version, as its releases are named (`version`).
 koala-diagnostics.workspace = true
 # The camera's COM class, which the package registers.
 koala-vcam.workspace = true
 # Names the FFmpeg DLLs' components (`component_guid`).
 sha2.workspace = true
-warlock-msi-kit.workspace = true
