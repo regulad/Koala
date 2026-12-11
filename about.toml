@@ -80,7 +80,7 @@ sync_wrapper.clarify = { license = "Apache-2.0", files = [{ path = "LICENSE", ch
 # opusic-sys compiles libopus in, whose sources cargo-about's scan reaches:
 # it takes the shortest of them whole, code and all, for license texts.
 # libopus's license is the crate's LICENSE, the same text as libopus's own
-# `opus/COPYING` (0.7.6).
+# `opus/COPYING` (0.7.6; 0.7.7's LICENSE is the same file).
 opusic-sys.clarify = { license = "BSD-3-Clause", files = [{ path = "LICENSE", checksum = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551" }] }
 
 # Parker's own crates from git, whose licenses are in their repositories'

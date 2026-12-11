@@ -10,7 +10,7 @@
 //! root, is its configuration: the licenses Koala accepts, which are
 //! `deny.toml`'s, and where a crate's license is when cargo-about doesn't find
 //! it, or takes what isn't a license for one: opusic-sys compiles libopus in,
-//! whose license (`opus/COPYING`) is the crate's own `LICENSE` again (0.7.6),
+//! whose license (`opus/COPYING`) is the crate's own `LICENSE` again (0.7.7),
 //! and whose shortest sources cargo-about would take whole. Koala's own
 //! crates aren't third parties, and what only builds or tests it isn't built
 //! in.
@@ -65,9 +65,9 @@ fn ffmpeg(root: &Path) -> Result<kit::Component> {
 
 /// The crates that have no license file, whose text is the SPDX license
 /// list's own: ffmpeg-next's `ffmpeg-sys-next` states the WTFPL in its
-/// manifest, and has no file of it, in the crate (9.0.1) or in its
+/// manifest, and has no file of it, in the crate (9.1.1) or in its
 /// repository at the commit it was published from (`zmwangx/rust-ffmpeg-sys`
-/// at `ba293c6`, read 2026-12-11). The WTFPL asks for no notice to be kept.
+/// at `e00477b`, read 2026-12-11). The WTFPL asks for no notice to be kept.
 const WITHOUT_FILES: [&str; 1] = ["ffmpeg-sys-next"];
 
 /// The notices, as installed: the crates, then FFmpeg.
