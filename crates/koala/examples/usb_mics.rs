@@ -10,14 +10,12 @@
 //!
 //! It uses pid.codes' testing VID/PID (1209:0007), as a spike may.
 
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use usbip_audio::uac2::{Uac2Config, Uac2Device, Uac2Streams};
-use usbip_audio::{MonotonicClock, Server};
+use usbip_audio::{MonotonicClock, Server, usbip_exe};
 
-const USBIP: &str = r"C:\Program Files\USBip\usbip.exe";
 const RATE: u32 = 48_000;
 
 /// A sine at `hz`, a quarter of full scale, 24 bits in a 32-bit subslot.
@@ -61,23 +59,24 @@ fn main() {
         let device = Uac2Device::new(config, Tone { hz: 220.0 * (n + 1) as f64 }).expect("a device");
         server.add(&format!("1-{}", n + 1), Arc::new(device));
     }
+    // As the app attaches them (`usb_mics.rs`).
+    let usbip = usbip_exe::find().expect("usbip-win2's usbip.exe");
     let mut ports = Vec::new();
     for n in 1..=names.len() {
-        let out = Command::new(USBIP)
-            .args(["--tcp-port", &port.to_string(), "attach", "-r", "127.0.0.1", "-b", &format!("1-{n}")])
-            .output()
-            .expect("usbip.exe");
-        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        println!("attach 1-{n}: {} {}", out.status, text.trim());
-        // "succesfully attached to port N" (sic): the port to detach.
-        if let Some(p) = text.split_whitespace().last().and_then(|w| w.trim_end_matches('.').parse::<u32>().ok()) {
-            ports.push(p);
+        match usbip_exe::attach(&usbip, port, &format!("1-{n}")) {
+            Ok(p) => {
+                println!("attach 1-{n}: port {p}");
+                ports.push(p);
+            }
+            Err(e) => println!("attach 1-{n}: {}", e.trim()),
         }
     }
     println!("attached on ports {ports:?}; {seconds} s");
     std::thread::sleep(Duration::from_secs(seconds));
     for p in ports {
-        let out = Command::new(USBIP).args(["detach", "--port", &p.to_string()]).output().expect("usbip.exe");
-        println!("detach {p}: {} {}", out.status, String::from_utf8_lossy(&out.stdout).trim());
+        match usbip_exe::detach(&usbip, p) {
+            Ok(()) => println!("detach {p}: done"),
+            Err(e) => println!("detach {p}: {e}"),
+        }
     }
 }

@@ -12,8 +12,8 @@ ignore = []
 [licenses]
 # Unlike Warlock (GPL-2.0-only), Koala can take Apache-2.0: it's compatible
 # with (A)GPLv3. GPL-2.0-only is left out: it can't be combined with the
-# AGPLv3. warlock-client is "GPL-2.0-only OR AGPL-3.0-or-later", taken here
-# under the AGPL.
+# AGPLv3. warlock-client and fe-msi-kit are "GPL-2.0-only OR
+# AGPL-3.0-or-later", taken here under the AGPL.
 allow = [
     "AGPL-3.0-only",
     "AGPL-3.0-or-later",
@@ -52,10 +52,12 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # Warlock's client crate comes from its repository; windows-reactor, a
-# preview, from windows-rs's; usbip-audio, which isn't published, from its
-# own (Cargo.toml).
+# preview, from windows-rs's; usbip-audio, the virtual camera's crates and
+# the MSI kit, which aren't published, from their own (Cargo.toml).
 allow-git = [
     "https://github.com/regulad/Warlock",
     "https://github.com/microsoft/windows-rs",
     "https://github.com/network-audio/usbip-audio",
+    "https://github.com/regulad/win-vcam-rs",
+    "https://github.com/regulad/fe-msi-kit",
 ]

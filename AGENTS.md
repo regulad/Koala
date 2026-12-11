@@ -20,8 +20,9 @@ run, for nothing the terminal didn't already do.
 Windows' camera service loads `koala_vcam_source.dll` from where
 `tools/vcam.ps1` installed it (`%ProgramData%\Koala`, registered under
 `HKEY_LOCAL_MACHINE`), not from `target`. After changing
-`crates/koala-vcam-source`, build it (`cargo build --release -p
-koala-vcam-source`) and install it again with `sudo pwsh tools/vcam.ps1`,
+`crates/koala-vcam-source`, or the commit of win-vcam-rs that `Cargo.toml`
+takes, build it (`cargo build --release -p koala-vcam-source`) and install
+it again with `sudo pwsh tools/vcam.ps1`,
 telling Parker a UAC prompt is coming; the script stops the camera services
 so that they let go of the old copy (`docs/virtual-camera.md`).
 
@@ -42,7 +43,7 @@ Parker before shutting WSL down.
 
 **Why:** a camera stream hung in Stop makes the camera service ask for a
 live kernel dump, and with WSL running that dump stops Windows, as in trial
-30 (`docs/virtual-camera.md`).
+30 (win-vcam-rs's AGENTS.md, "What was tried").
 
 After a crash, copy the dump out of `C:\Windows\Minidump` with sudo and read
 it with cdb. Camera_FrameServer event 13 names a hung stream.

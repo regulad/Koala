@@ -1,8 +1,8 @@
 //! koala-msi: builds Koala's Windows Installer package, for winget as
 //! `Regulad.Koala`, as Warlock's is built: with Windows' own tools only, the
 //! Windows Installer API (`msi.dll`) writing the database and `makecab`
-//! packing the files, through Warlock's `warlock-msi-kit` (Parker,
-//! 2026-11-21: shared, not copied).
+//! packing the files, through `fe-msi-kit`, the machinery Warlock's builder
+//! had (Parker, 2026-11-21: shared, not copied).
 //!
 //! ```text
 //! cargo run -p koala-msi [-- --out PATH] [--no-build]
@@ -17,12 +17,14 @@
 //!   the console tool;
 //! - FFmpeg's DLLs, which both link, and FFmpeg's licence;
 //! - `koala_vcam_source.dll`, registered as the camera's COM class
-//!   ([`koala_vcam::CLSID`]) under `HKEY_LOCAL_MACHINE`, the same keys its
+//!   ([`koala_vcam::IDENTITY`]) under `HKEY_LOCAL_MACHINE`, the same keys its
 //!   own `DllRegisterServer` writes. Windows' camera service, which loads it
 //!   as LocalService, is stopped as it's installed or removed, so that it
 //!   lets go of an old copy; Windows starts it again when an app next wants
 //!   a camera (`tools/vcam.ps1` does the same for development);
-//! - Koala's licence, its privacy policy and the third-party notices.
+//! - Koala's licence, its privacy policy and the third-party notices
+//!   ([`notices`]), which it writes into `target/release` with the binaries,
+//!   where a release build of the tray finds them too.
 //!
 //! It installs only where Koala can run, and says what's missing otherwise
 //! (Parker, 2026-11-21: "reject the install if they're not detected, but
@@ -45,19 +47,20 @@
 //! winget's among them, show none.
 
 mod licence;
+mod notices;
 mod ui;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sha2::{Digest, Sha256};
-use warlock_msi_kit::winget::{self, Dependency, Manifest};
-use warlock_msi_kit::{
+use fe_msi_kit::winget::{self, Dependency, Manifest};
+use fe_msi_kit::{
     COMPONENT_64BIT, Database, HKLM, Payload, Result, SERVICE_STOP_INSTALL, SERVICE_STOP_UNINSTALL, Search, Summary,
     Table, UPGRADE_MAX_INCLUSIVE, UPGRADE_MIGRATE_FEATURES, UPGRADE_MIN_INCLUSIVE, UPGRADE_ONLY_DETECT, VcRuntime,
-    file_table, media_table, n, new_guid, package_properties, product_version, runtime_min, s, schema, sequence,
+    date_product_version, file_table, media_table, n, new_guid, package_properties, runtime_min, s, schema, sequence,
     with_sizes,
 };
+use sha2::{Digest, Sha256};
 
 // GUIDs that never change. Generated once with PowerShell's
 // `[guid]::NewGuid()` on 2026-11-21, while writing this builder.
@@ -111,7 +114,7 @@ const RUNTIME_DLLS: [(&str, &str); 1] = [("VCRUNTIME140", "VCRT140.DLL|vcruntime
 /// The property recording the least runtime version, for `winget`.
 const RUNTIME_MIN_PROPERTY: &str = "KoalaVcRuntimeMin";
 /// The property recording Koala's version, the date, for `winget`: the
-/// ProductVersion can't be it ([`product_version_of`]).
+/// ProductVersion can't be it ([`date_product_version`]).
 const VERSION_PROPERTY: &str = "KoalaVersion";
 
 /// As the winget package's publisher, as Warlock's.
@@ -169,7 +172,7 @@ fn ffmpeg_dlls(root: &Path) -> Result<Vec<(String, PathBuf)>> {
 }
 
 /// Every table, filled in. `version` is Koala's, a date, and
-/// `product_version` the package's ([`product_version_of`]); `ffmpeg` are
+/// `product_version` the package's ([`date_product_version`]); `ffmpeg` are
 /// the FFmpeg DLLs' names, each its own component; `runtime_min` is the
 /// least Visual C++ runtime version (`14.50`) the programs need.
 fn tables(
@@ -226,7 +229,7 @@ fn tables(
         ("Camera".into(), COMPONENT_CAMERA.into(), "koala_vcam_source.dll".into()),
         ("Licenses".into(), COMPONENT_LICENSES.into(), "LICENSE.md".into()),
         ("Diagnostics".into(), COMPONENT_DIAGNOSTICS.into(), "PRIVACY.md".into()),
-        ("Notices".into(), COMPONENT_NOTICES.into(), "THIRD-PARTY-NOTICES.txt".into()),
+        ("Notices".into(), COMPONENT_NOTICES.into(), notices::FILE.into()),
     ];
     for dll in ffmpeg {
         components.push((file_key(dll), component_guid(dll), file_key(dll)));
@@ -249,14 +252,22 @@ fn tables(
     all.push(file_table(files));
     all.push(media_table(CABINET, files.len()));
 
-    // The camera's COM class, as its DllRegisterServer writes it.
-    let class = format!(r"Software\Classes\CLSID\{}", koala_vcam::clsid_string());
-    let server = format!(r"{class}\InprocServer32");
+    // The camera's COM class, as its DllRegisterServer writes it, from the
+    // same functions (win-vcam-source's).
+    let identity = koala_vcam::IDENTITY;
+    let (class, server) = (identity.class_key(), identity.server_key());
     let mut registry = schema::registry();
     registry
-        .row(vec![s("CameraClass"), n(HKLM), s(&class), None, s(koala_vcam::CLASS_NAME), s("Camera")])
+        .row(vec![s("CameraClass"), n(HKLM), s(&class), None, s(identity.name), s("Camera")])
         .row(vec![s("CameraServer"), n(HKLM), s(&server), None, s("[#koala_vcam_source.dll]"), s("Camera")])
-        .row(vec![s("CameraThreading"), n(HKLM), s(&server), s("ThreadingModel"), s("Both"), s("Camera")]);
+        .row(vec![
+            s("CameraThreading"),
+            n(HKLM),
+            s(&server),
+            s("ThreadingModel"),
+            s(koala_vcam::THREADING_MODEL),
+            s("Camera"),
+        ]);
     all.push(registry);
 
     let mut service_control = schema::service_control();
@@ -356,7 +367,7 @@ fn tables(
         ("ExecuteAction", None, 1300),
     ]
     .into_iter()
-    .chain(warlock_msi_kit::ui::sequence(ui::FIRST))
+    .chain(fe_msi_kit::ui::sequence(ui::FIRST))
     .collect();
     all.push(sequence("InstallUISequence", &ui_sequence));
     all.push(sequence(
@@ -448,41 +459,15 @@ fn koala_version() -> String {
     koala_diagnostics::version()
 }
 
-/// winget's version for one of Koala's: a later release of the day as a
-/// fourth number, `2026.11.22.1`. winget takes `22_1` for 22 with a suffix,
-/// which it ranks below 22 itself, as a pre-release (its `Version::Part`),
-/// so `2026.11.22_1` would come before `2026.11.22`; a fourth part of 1
-/// comes after.
-fn winget_version(version: &str) -> String {
-    version.replacen('_', ".", 1)
-}
-
-/// The ProductVersion Windows Installer takes for a version of Koala's: a
-/// date, year.month.day, or a later package of the same day, `_` and its
-/// number, as `2026.11.22_1` (Parker, 2026-11-22, for a test). A
-/// ProductVersion is at most 255.255.65535, so it's the year less 2000, the
-/// month, and the day times 100 plus that number: `26.11.2200` for
-/// `2026.11.22`, `26.11.2201` for `2026.11.22_1`. Upgrades compare them, and
-/// they keep the order: until 2255, and up to `_99`. (2026.11.22, the first
-/// release, recorded `26.11.22`, below them all.)
-fn product_version_of(version: &str) -> Result<String> {
-    let bad = || format!("{version} isn't a date, year.month.day, from 2000, maybe with _1 to _99");
-    let (date, number) = match version.split_once('_') {
-        Some((date, n)) => (date, n.parse::<u32>().ok().filter(|n| (1..=99).contains(n)).ok_or_else(bad)?),
-        None => (version, 0),
-    };
-    let parts: Vec<u32> = date.split('.').map(str::parse).collect::<std::result::Result<_, _>>().map_err(|_| bad())?;
-    let [year, month, day] = parts[..] else { return Err(bad().into()) };
-    if !(2000..=2255).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return Err(bad().into());
-    }
-    Ok(product_version(&format!("{}.{month}.{}", year - 2000, day * 100 + number))?.to_string())
-}
-
 fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
-    let product_version = product_version_of(version)?;
+    // `26.11.2200` for `2026.11.22`, `26.11.2201` for `2026.11.22_1`
+    // (Parker, 2026-11-22, for a test): above the first release's recorded
+    // `26.11.22`, in the dates' order.
+    let product_version = date_product_version(version)?;
     let release = root.join("target").join("release");
     let ffmpeg = ffmpeg_dlls(root)?;
+    let notices = release.join(notices::FILE);
+    std::fs::write(&notices, notices::generate(root)?)?;
     // The File key, the component, the `short|long` name, the source, and
     // whether it's vital.
     let mut payload = vec![
@@ -510,13 +495,7 @@ fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
             false,
         ),
         ("PRIVACY.md".into(), "Diagnostics".into(), "PRIVACY.MD|PRIVACY.md".into(), root.join("PRIVACY.md"), false),
-        (
-            "THIRD-PARTY-NOTICES.txt".into(),
-            "Notices".into(),
-            "NOTICES.TXT|THIRD-PARTY-NOTICES.txt".into(),
-            root.join("crates").join("koala").join("data").join("third-party-notices.txt"),
-            false,
-        ),
+        (notices::FILE.into(), "Notices".into(), format!("NOTICES.TXT|{}", notices::FILE), notices, false),
     ];
     // Short names `FFMPEG1.DLL` and on: they only count where long names
     // don't.
@@ -572,11 +551,12 @@ fn build(root: &Path, out: &Path, version: &str) -> Result<()> {
 fn winget(root: &Path, msi: &Path, url: &str, out: Option<PathBuf>) -> Result<()> {
     let p = package_properties(msi)?;
     let get = |k: &str| p.get(k).map(String::as_str).ok_or_else(|| format!("{}: no {k} property", msi.display()));
-    // Koala's version, the date, which winget carries as its own
-    // (`winget_version`); winget knows the installed product by its
-    // ProductVersion.
+    // Koala's version, the date, which winget carries as its own, a later
+    // release of the day as a fourth number (`2026.11.22.1`), which winget
+    // ranks after the day's first; winget knows the installed product by
+    // its ProductVersion.
     let version = get(VERSION_PROPERTY)?;
-    let winget = winget_version(version);
+    let winget = winget::date_package_version(version);
     let runtime = VcRuntime { dlls: &RUNTIME_DLLS, min: get(RUNTIME_MIN_PROPERTY)?.to_string() };
     let dependencies = [
         runtime.dependency(),
@@ -613,10 +593,15 @@ fn winget(root: &Path, msi: &Path, url: &str, out: Option<PathBuf>) -> Result<()
 const USAGE: &str = "usage: koala-msi [--out PATH] [--no-build] [--version VERSION]\n       \
                      koala-msi winget MSI --installer-url URL [--out DIR]";
 
-fn main() -> Result<()> {
+/// The repository's root.
+fn root() -> std::io::Result<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
     // Without the `\\?\` prefix canonicalize adds, which makecab can't read.
-    let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
+    Ok(PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\")))
+}
+
+fn main() -> Result<()> {
+    let root = root()?;
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "winget") {
         args.next();
@@ -644,7 +629,7 @@ fn main() -> Result<()> {
             _ => return Err(format!("unknown argument {a}\n{USAGE}").into()),
         }
     }
-    product_version_of(&version)?;
+    date_product_version(&version)?;
     if !no_build {
         let status = Command::new("cargo")
             .args(["build", "--release", "-p", "koala", "-p", "koala-vcam-source"])
@@ -672,14 +657,15 @@ mod tests {
     }
 
     /// A date's ProductVersion, and a later package's of the same day, in
-    /// their order; anything else, refused.
+    /// their order; anything else, refused. The kit maps them; this holds
+    /// it to what Koala's releases have recorded.
     #[test]
     fn dates_are_product_versions() {
-        assert_eq!(product_version_of("2026.11.22").unwrap(), "26.11.2200");
-        assert_eq!(product_version_of("2026.11.22_1").unwrap(), "26.11.2201");
-        assert_eq!(product_version_of("2027.1.5").unwrap(), "27.1.500");
+        assert_eq!(date_product_version("2026.11.22").unwrap(), "26.11.2200");
+        assert_eq!(date_product_version("2026.11.22_1").unwrap(), "26.11.2201");
+        assert_eq!(date_product_version("2027.1.5").unwrap(), "27.1.500");
         let own = koala_version();
-        assert!(product_version_of(&own).is_ok(), "Koala's own version, {own}, is a date");
+        assert!(date_product_version(&own).is_ok(), "Koala's own version, {own}, is a date");
         for bad in [
             "0.0.0",
             "2026.13.1",
@@ -692,18 +678,18 @@ mod tests {
             "2026.11.22_100",
             "2026.11.22_x",
         ] {
-            assert!(product_version_of(bad).is_err(), "{bad}");
+            assert!(date_product_version(bad).is_err(), "{bad}");
         }
         // Upgrades compare them as numbers, part by part: from the first
         // release's 26.11.22 on.
         let as_numbers = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap()).collect::<Vec<_>>();
         let later = ["2026.11.22", "2026.11.22_1", "2026.11.22_2", "2026.11.23", "2026.12.1", "2027.1.1"]
-            .map(|d| as_numbers(&product_version_of(d).unwrap()));
+            .map(|d| as_numbers(&date_product_version(d).unwrap()));
         let order: Vec<Vec<u32>> = std::iter::once(as_numbers("26.11.22")).chain(later).collect();
         assert!(order.is_sorted(), "{order:?}");
     }
 
-    fn rows<'a>(all: &'a [Table], name: &str) -> &'a [Vec<warlock_msi_kit::Cell>] {
+    fn rows<'a>(all: &'a [Table], name: &str) -> &'a [Vec<fe_msi_kit::Cell>] {
         &all.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no {name}")).rows
     }
 
@@ -721,25 +707,20 @@ mod tests {
     }
 
     /// The camera's registration is its DLL's own: the class under the
-    /// CLSID, its server the installed DLL, both apartments.
+    /// CLSID, its server the installed DLL, both apartments. The DLL's
+    /// `DllRegisterServer` (win-vcam-source's) writes its keys from the same
+    /// functions of the same identity.
     #[test]
     fn the_camera_is_registered_as_its_dll_registers_itself() {
         let all = all();
         let registry = rows(&all, "Registry");
-        let clsid = koala_vcam::clsid_string();
         let values: Vec<(Option<&str>, Option<&str>, Option<&str>)> =
             registry.iter().map(|r| (r[2].as_deref(), r[3].as_deref(), r[4].as_deref())).collect();
-        let class = format!(r"Software\Classes\CLSID\{clsid}");
+        let class = r"Software\Classes\CLSID\{08227305-3597-4CCA-B439-905A2395C9EF}";
         let server = format!(r"{class}\InprocServer32");
-        assert!(values.contains(&(Some(&class), None, Some(koala_vcam::CLASS_NAME))));
+        assert!(values.contains(&(Some(class), None, Some("Koala's virtual camera"))));
         assert!(values.contains(&(Some(&server), None, Some("[#koala_vcam_source.dll]"))));
         assert!(values.contains(&(Some(&server), Some("ThreadingModel"), Some("Both"))));
-        // And the DLL's own registration writes these keys too.
-        let dll =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../koala-vcam-source/src/lib.rs"))
-                .unwrap();
-        assert!(dll.contains(r#"format!(r"Software\Classes\CLSID\{}", clsid_string())"#));
-        assert!(dll.contains(r#"set(&server, Some("ThreadingModel"), "Both")"#));
     }
 
     /// Without Warlock or usbip-win2 the install stops, saying which and how
@@ -761,10 +742,13 @@ mod tests {
         assert_eq!(warlock[0].as_deref(), Some(WARLOCK_UPGRADE_CODE));
         assert_eq!(warlock[1].as_deref(), Some(WARLOCK_MIN));
         assert_eq!(warlock[4].as_deref(), Some(&*(UPGRADE_ONLY_DETECT | UPGRADE_MIN_INCLUSIVE).to_string()));
-        // usbip-win2 is found where Koala runs it.
+        // usbip-win2 is found where Koala runs it: usbip-audio's
+        // `usbip_exe::find` looks in `%ProgramW6432%\USBip`, the 64-bit
+        // Program Files that `[ProgramFiles64Folder]` names, when
+        // `USBIP_EXE` is unset.
         let usb_mics =
             std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../koala/src/usb_mics.rs")).unwrap();
-        assert!(usb_mics.contains(r#"var_os("ProgramFiles")"#) && usb_mics.contains(r#"join(r"USBip\usbip.exe")"#));
+        assert!(usb_mics.contains("usbip_exe::find()"));
         let dr_locator = rows(&all, "DrLocator");
         assert!(dr_locator.iter().any(|r| r[2].as_deref() == Some(r"[ProgramFiles64Folder]USBip")));
         // Both are set before the elevated part reads them.
@@ -791,8 +775,8 @@ mod tests {
     /// which winget ranks after the day's first; a date alone as it is.
     #[test]
     fn winget_ranks_a_later_release_of_the_day_after_the_first() {
-        assert_eq!(winget_version("2026.11.22"), "2026.11.22");
-        assert_eq!(winget_version("2026.11.22_1"), "2026.11.22.1");
+        assert_eq!(winget::date_package_version("2026.11.22"), "2026.11.22");
+        assert_eq!(winget::date_package_version("2026.11.22_1"), "2026.11.22.1");
     }
 
     /// The old version is removed once the new one is in, between
@@ -813,6 +797,6 @@ mod tests {
 
     #[test]
     fn every_dialog_is_well_formed() {
-        warlock_msi_kit::ui::check(&ui::build("{\\rtf1 x}", "{\\rtf1 y}").into_tables()).unwrap();
+        fe_msi_kit::ui::check(&ui::build("{\\rtf1 x}", "{\\rtf1 y}").into_tables()).unwrap();
     }
 }

@@ -1,0 +1,94 @@
+# cargo-about's configuration (https://github.com/EmbarkStudios/cargo-about):
+# koala-msi has cargo-about read the licenses of the crates linked into what
+# the package installs, for THIRD-PARTY-NOTICES.txt
+# (crates/koala-msi/src/notices.rs, through fe-msi-kit's `notices`).
+
+# The licenses a crate may be taken under, most preferred first: where a crate
+# offers a choice, its notice is the first of these it offers. MIT comes
+# first, and Apache-2.0 after every other permissive license, since
+# cargo-about doesn't carry an Apache-2.0 crate's NOTICE file. The copyleft
+# licenses come last.
+#
+# The same licenses as deny.toml's `allow`, which cargo-deny holds every
+# dependency to: a license added to or dropped from one is added to or dropped
+# from the other, and koala-msi's tests fail when they differ.
+accepted = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unlicense",
+    "CC0-1.0",
+    "WTFPL",
+    "Unicode-3.0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "GPL-3.0-or-later",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+]
+# Koala is built for Windows on x64 only (PLAN.md).
+targets = ["x86_64-pc-windows-msvc"]
+# Only what's linked into the binaries: not what builds them or tests them.
+# Koala's own crates, which are path dependencies, aren't third parties: the
+# kit leaves them out, whether or not they're published.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Crates whose license files cargo-about 0.9.3 doesn't find, so that it would
+# write the SPDX list's text, which names nobody, in their place (fe-msi-kit
+# refuses that). Each names the crate's own file, by the SHA-256 of its
+# contents: PowerShell 7's `Get-FileHash -Algorithm SHA256` of the file in
+# Cargo's registry (`~/.cargo/registry/src/*/<crate>-<version>`) or its git
+# checkout (`~/.cargo/git/checkouts`). A clarification is a crate's by name,
+# whatever its version. When a crate's file changes, cargo-about drops the
+# clarification and says so, and the hash is taken again.
+
+# Microsoft's windows-rs names its license files `license-mit` and
+# `license-apache-2.0`, in lowercase with a hyphen, which cargo-about's scan
+# doesn't take for license files (EmbarkStudios/cargo-about#330 and #206).
+# Every crate's `license-mit` is the same file, from crates.io and from the
+# repository at windows-reactor's commit alike (2026-12-11).
+windows.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-collections.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-core.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-future.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-implement.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-interface.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-link.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-numerics.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-reactor.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-reference.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-result.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-strings.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-sys.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-targets.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-threading.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-time.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows-window.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+windows_x86_64_msvc.clarify = { license = "MIT OR Apache-2.0", files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }] }
+
+# sync_wrapper's LICENSE (1.0.2) is Apache-2.0's terms without the appendix
+# that ends the published text, which cargo-about's scan doesn't match.
+sync_wrapper.clarify = { license = "Apache-2.0", files = [{ path = "LICENSE", checksum = "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594" }] }
+
+# opusic-sys compiles libopus in, whose sources cargo-about's scan reaches:
+# it takes the shortest of them whole, code and all, for license texts.
+# libopus's license is the crate's LICENSE, the same text as libopus's own
+# `opus/COPYING` (0.7.6).
+opusic-sys.clarify = { license = "BSD-3-Clause", files = [{ path = "LICENSE", checksum = "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551" }] }
+
+# Parker's own crates from git, whose licenses are in their repositories'
+# roots and not in the crates: the AGPL's text, the same file as Koala's own
+# LICENSE.md. A git dependency's file is read from its checkout, which is LF
+# here and in CI, where `core.autocrlf` is off: Warlock's repository doesn't
+# fix its line ends (it has no .gitattributes), so a CRLF checkout would
+# change the hash.
+warlock-client.clarify = { license = "GPL-2.0-only OR AGPL-3.0-or-later", git = [{ path = "LICENSE-AGPL-3.0.md", license = "AGPL-3.0-or-later", checksum = "00352ab19865e23bb0ab7e0f45332206aba6a66d75b3f3cc962fdd6508d63ea4" }] }
+win-vcam.clarify = { license = "AGPL-3.0-or-later", git = [{ path = "LICENSE.md", checksum = "00352ab19865e23bb0ab7e0f45332206aba6a66d75b3f3cc962fdd6508d63ea4" }] }
+win-vcam-source.clarify = { license = "AGPL-3.0-or-later", git = [{ path = "LICENSE.md", checksum = "00352ab19865e23bb0ab7e0f45332206aba6a66d75b3f3cc962fdd6508d63ea4" }] }

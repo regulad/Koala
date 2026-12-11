@@ -18,7 +18,7 @@
 //!   camera service's from session 0, with no user, no address, and
 //!   `server_name` `koala-vcam-source`.
 //! - **Started there, not in `DllMain`,** which runs under the loader lock.
-//!   The DLL is then pinned ([`crate::pin`]): the SDK's threads run its code
+//!   The DLL is then pinned ([`win_vcam_source::pin`]): the SDK's threads run its code
 //!   until the process ends, so it must never be unloaded under them.
 //! - **A panic aborts the camera service** (it can't unwind through COM),
 //!   but the SDK's panic hook sends it first.
@@ -29,6 +29,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Once};
 
 use sentry::protocol::{Context, Level};
+use win_vcam_source::log;
+use windows::Win32::Media::MediaFoundation::IMFAttributes;
 
 /// The source's Sentry project.
 const PROJECT: &str = "https://1ea16e97f9cb6a93579e709213833ef4@o4506961510596608.ingest.us.sentry.io/4512472940544000";
@@ -43,12 +45,14 @@ static STARTED: Once = Once::new();
 static REFUSED: AtomicBool = AtomicBool::new(false);
 static SYSTEM: LazyLock<Context> = LazyLock::new(koala_diagnostics::system);
 
-/// What a camera allows, as a source is made for it: starts the
-/// diagnostics, or stops them for good.
-pub fn camera(allowed: bool) {
+/// What a camera allows, as a source is made for it, from its attributes
+/// ([`koala_vcam::DIAGNOSTICS_ALLOWED`]): starts the diagnostics, or stops
+/// them for good.
+pub fn camera(attributes: &IMFAttributes) {
+    let allowed = unsafe { attributes.GetUINT32(&koala_vcam::DIAGNOSTICS_ALLOWED) }.is_ok_and(|a| a == 1);
     if !allowed {
         if !REFUSED.swap(true, Ordering::SeqCst) {
-            crate::log("diagnostics: a camera's user doesn't allow them, so none are sent");
+            log("diagnostics: a camera's user doesn't allow them, so none are sent");
         }
         return;
     }
@@ -56,7 +60,7 @@ pub fn camera(allowed: bool) {
         return;
     }
     STARTED.call_once(|| {
-        crate::pin();
+        win_vcam_source::pin();
         let guard = sentry::init(options(DSN.parse().ok()));
         // On the process's hub, whichever thread this is: every other
         // thread's hub takes its client from there.
@@ -65,7 +69,7 @@ pub fn camera(allowed: bool) {
         }
         // Kept for the process's life: dropping it would close the client.
         std::mem::forget(guard);
-        crate::log("diagnostics: on");
+        log("diagnostics: on");
     });
 }
 
@@ -110,7 +114,7 @@ mod tests {
         let envelopes = sentry::test::with_captured_envelopes_options(
             || {
                 sentry::capture_message(
-                    r"the shared memory: Global\Koala.Camera.1.S-1-5-21-3623811015-3361044348-30300820-1013: Access is denied.",
+                    r"the shared memory: Global\Koala.Camera.2.S-1-5-21-3623811015-3361044348-30300820-1013.iphone: Access is denied.",
                     Level::Error,
                 );
             },

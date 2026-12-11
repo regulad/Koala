@@ -334,8 +334,8 @@ mod tests {
             ("irk 5be0c2a91f7d43e8a06b1c2d00e4f9a1", "irk <hex>"),
             (r"C:\Users\someone\AppData\Local\Koala\x.log", r"C:\Users\<user>\AppData\Local\Koala\x.log"),
             (
-                r"Global\Koala.Camera.1.S-1-5-21-3623811015-3361044348-30300820-1013: access denied",
-                r"Global\Koala.Camera.1.<sid>: access denied",
+                r"Global\Koala.Camera.2.S-1-5-21-3623811015-3361044348-30300820-1013.iphone: access denied",
+                r"Global\Koala.Camera.2.<sid>.iphone: access denied",
             ),
         ];
         for (text, expected) in cases {

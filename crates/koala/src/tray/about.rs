@@ -1,11 +1,14 @@
 //! About Koala: the version, the licence, what Koala sends for diagnostics
-//! (`PRIVACY.md`, in short), and the licences of everything built into it
-//! (`data/third-party-notices.txt`, from `tools/third_party_notices.py`).
+//! (`PRIVACY.md`, in short), and the licenses of everything built into it,
+//! from the third-party notices installed beside the program ([`NOTICES`]).
 
 use windows_reactor::*;
 
 const LICENCE: &str = include_str!("../../../../LICENSE.md");
-const NOTICES: &str = include_str!("../../data/third-party-notices.txt");
+/// The third-party notices' file, which the package installs beside the
+/// programs. koala-msi writes it with cargo-about as it packages Koala
+/// (`crates/koala-msi/src/notices.rs`), into `target\release` too.
+const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 /// `PRIVACY.md`, in short (`crate::diagnostics`).
 const PRIVACY: &str = "To find and fix problems, Koala sends crash reports and diagnostics to Sentry (sentry.io): \
                        errors, usage statistics, Koala's and Warlock's versions, this computer's Windows version, \
@@ -20,7 +23,10 @@ pub struct Input {
     pub warlock: Option<String>,
 }
 
-pub struct AboutWindow;
+pub struct AboutWindow {
+    /// The third-party notices, read as the window opens.
+    notices: String,
+}
 
 impl Component for AboutWindow {
     type Input = Input;
@@ -30,7 +36,7 @@ impl Component for AboutWindow {
         // Centred on the primary monitor (Reactor opens windows where Windows
         // puts new ones).
         let _ = context.run_window(|handle| center(handle.as_raw()));
-        Self
+        Self { notices: notices() }
     }
 
     fn view(&self, input: &Input, context: &mut ViewContext<Self>) -> View {
@@ -52,7 +58,7 @@ impl Component for AboutWindow {
                     paragraph(
                         "Koala is free software: you can redistribute it and modify it under the terms of the GNU \
                          Affero General Public License, version 3 or (at your option) any later version. It comes \
-                         with no warranty. The licence, and those of the software Koala is built from, are below."
+                         with no warranty. The license, and those of the software Koala is built from, are below."
                             .into(),
                     ),
                     paragraph(
@@ -65,12 +71,12 @@ impl Component for AboutWindow {
                         .margin(Thickness::new(0.0, 12.0, 0.0, 0.0)),
                     paragraph(PRIVACY.into()),
                     TextBlock::new()
-                        .text("Licences")
+                        .text("Licenses")
                         .font_size(20.0)
                         .font_weight(FontWeight::SEMI_BOLD)
                         .margin(Thickness::new(0.0, 12.0, 0.0, 0.0)),
                     licences(LICENCE),
-                    licences(NOTICES),
+                    licences(&self.notices),
                 )),
             )
             .into()
@@ -113,22 +119,17 @@ fn licences(text: &str) -> View {
         .into()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// FNV-1a, 64 bits: what `tools/third_party_notices.py` hashes
-    /// Cargo.lock with.
-    fn fnv1a64(data: &[u8]) -> u64 {
-        data.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-    }
-
-    #[test]
-    fn the_notices_are_for_the_dependencies_in_use() {
-        let lock = fnv1a64(include_bytes!("../../../../Cargo.lock"));
-        assert!(
-            NOTICES.contains(&format!("from Cargo.lock {lock:016x}.")),
-            "Cargo.lock changed: run `python -I tools/third_party_notices.py`"
-        );
+/// The third-party notices beside this program, or what to do when they
+/// aren't there: a build that wasn't packaged has none.
+fn notices() -> String {
+    let path = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(NOTICES)));
+    match path.as_deref().map(std::fs::read_to_string) {
+        Some(Ok(text)) => text,
+        Some(Err(e)) => format!(
+            "The licenses of the software Koala is built from are in {NOTICES}, which Koala's installer puts beside \
+             this program, and which can't be read here ({}: {e}). Reinstalling Koala puts it back.",
+            path.as_deref().map(|p| p.display().to_string()).unwrap_or_default()
+        ),
+        None => format!("The licenses of the software Koala is built from are in {NOTICES}, beside this program."),
     }
 }
