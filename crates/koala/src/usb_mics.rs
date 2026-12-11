@@ -1,8 +1,8 @@
 //! The microphones in Windows (PLAN.md, "Audio out"): each of the iPhone's
 //! microphones a USB Audio Class 2 capture device of its own, one channel at
 //! 48 kHz, served over USB/IP on the loopback by usbip-audio and attached
-//! through usbip-win2 (0.9.8.0 or later: the README), so that Windows' own
-//! driver makes it a microphone. Windows names one by its device's product
+//! through usbip-win2 (0.9.8.0 or later: the README) by usbip-audio's
+//! `usbip_exe`, so that Windows' own driver makes it a microphone. Windows names one by its device's product
 //! string, not its terminal's (the `usb_mics` example found), so that's
 //! where the name goes: "Microphone (Parker’s iPhone: Back)" (Parker,
 //! 2026-11-21).
@@ -21,7 +21,6 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -30,7 +29,7 @@ use std::time::Instant;
 use koala_capture::audio::{FRAME_SAMPLES, SAMPLE_RATE};
 use koala_capture::mic_map::Layout;
 use usbip_audio::uac2::{Uac2Config, Uac2Device, Uac2Streams};
-use usbip_audio::{Clock, Server};
+use usbip_audio::{Clock, Server, usbip_exe};
 
 use crate::mic::{Block, Discard, Output, Sink};
 
@@ -54,13 +53,6 @@ const PPM_PER_SAMPLE: f64 = 0.2;
 const MOST_PPM: f64 = 1_000.0;
 /// How often the clock is corrected, in blocks of 10 ms: every half second.
 const CORRECT_EVERY: u64 = 50;
-
-/// usbip-win2's client, where its installer puts it.
-fn usbip() -> PathBuf {
-    std::env::var_os("ProgramFiles")
-        .map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from)
-        .join(r"USBip\usbip.exe")
-}
 
 /// Gives a session's microphones to Windows, named after `iphone`.
 pub struct UsbMicrophones {
@@ -133,34 +125,36 @@ fn serial(iphone: &str, mic: &str) -> String {
     format!("{mic}-{:08x}", hash as u32)
 }
 
-/// Attaches each device, returning the ports to detach.
-fn attach(port: u16, busids: &[String]) -> Vec<u32> {
+/// The devices attached: usbip-win2's client, and the ports to detach with
+/// it.
+#[derive(Default)]
+struct Attached {
+    usbip: PathBuf,
+    ports: Vec<u32>,
+}
+
+/// Attaches each device with usbip-win2's client.
+fn attach(port: u16, busids: &[String]) -> Attached {
+    let Some(usbip) = usbip_exe::find() else {
+        println!("microphones: no usbip-win2 client (usbip.exe)");
+        return Attached::default();
+    };
     let mut ports = Vec::new();
     for busid in busids {
-        let out = Command::new(usbip())
-            .args(["--tcp-port", &port.to_string(), "attach", "-r", "127.0.0.1", "-b", busid])
-            .output();
-        match out {
-            Ok(out) => {
-                let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-                // "successfully attached to port N"
-                match text.split_whitespace().last().and_then(|w| w.trim_end_matches('.').parse().ok()) {
-                    Some(p) if out.status.success() => ports.push(p),
-                    _ => println!("microphones: attaching {busid}: {}", text.trim()),
-                }
-            }
-            Err(e) => println!("microphones: usbip-win2's usbip.exe: {e}"),
+        match usbip_exe::attach(&usbip, port, busid) {
+            Ok(p) => ports.push(p),
+            Err(e) => println!("microphones: attaching {busid}: {}", e.trim()),
         }
     }
     println!("microphones: {} attached", ports.len());
-    ports
+    Attached { usbip, ports }
 }
 
 /// The session's devices: served, attached, and detached when the last of
 /// their sinks goes.
 struct Attachment {
     _server: Server,
-    attaching: Mutex<Option<JoinHandle<Vec<u32>>>>,
+    attaching: Mutex<Option<JoinHandle<Attached>>>,
     /// For the session's summary: how often Windows found a microphone
     /// short, and where the clock ended.
     pipes: Vec<Arc<Pipe>>,
@@ -170,11 +164,13 @@ struct Attachment {
 impl Drop for Attachment {
     fn drop(&mut self) {
         let attaching = self.attaching.lock().unwrap_or_else(|p| p.into_inner()).take();
-        let ports = attaching.and_then(|t| t.join().ok()).unwrap_or_default();
+        let Attached { usbip, ports } = attaching.and_then(|t| t.join().ok()).unwrap_or_default();
         // Only the ports Koala attached, as usbip-audio asks of everything
         // sharing the driver.
         for port in &ports {
-            let _ = Command::new(usbip()).args(["detach", "--port", &port.to_string()]).output();
+            if let Err(e) = usbip_exe::detach(&usbip, *port) {
+                println!("microphones: {e}");
+            }
         }
         if !ports.is_empty() {
             let short: Vec<u64> = self.pipes.iter().map(|p| p.short.load(Ordering::Relaxed)).collect();

@@ -764,10 +764,13 @@ mod tests {
         assert_eq!(warlock[0].as_deref(), Some(WARLOCK_UPGRADE_CODE));
         assert_eq!(warlock[1].as_deref(), Some(WARLOCK_MIN));
         assert_eq!(warlock[4].as_deref(), Some(&*(UPGRADE_ONLY_DETECT | UPGRADE_MIN_INCLUSIVE).to_string()));
-        // usbip-win2 is found where Koala runs it.
+        // usbip-win2 is found where Koala runs it: usbip-audio's
+        // `usbip_exe::find` looks in `%ProgramW6432%\USBip`, the 64-bit
+        // Program Files that `[ProgramFiles64Folder]` names, when
+        // `USBIP_EXE` is unset.
         let usb_mics =
             std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../koala/src/usb_mics.rs")).unwrap();
-        assert!(usb_mics.contains(r#"var_os("ProgramFiles")"#) && usb_mics.contains(r#"join(r"USBip\usbip.exe")"#));
+        assert!(usb_mics.contains("usbip_exe::find()"));
         let dr_locator = rows(&all, "DrLocator");
         assert!(dr_locator.iter().any(|r| r[2].as_deref() == Some(r"[ProgramFiles64Folder]USBip")));
         // Both are set before the elevated part reads them.
