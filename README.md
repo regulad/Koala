@@ -66,6 +66,12 @@ cargo test --workspace
 A build from source sends no diagnostics: only a release's has Sentry's
 address built in. To try them, build with `KOALA_DIAGNOSTICS=1` set.
 
+## LLM usage
+
+<!--AI_USAGE_DISCLOSED-->
+Anthropic's Claude Code using the model Claude Opus 5.5 was used to accelerate
+the iteration of this project.
+
 ## Licence
 
 Koala is free software, under the GNU Affero General Public License, version 3

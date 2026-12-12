@@ -6,6 +6,11 @@
 #
 # The licence text stays exactly as published.
 exclude: '^LICENSE\.md$'
+# The commit-msg stage is installed for ai-usage-disclosure.
+default_install_hook_types: [pre-commit, commit-msg]
+# File hooks run on commits only. Without this they would also run at every
+# other installed stage, commit-msg included, against the message file.
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -61,3 +66,9 @@ repos:
         entry: '\b(TODO|FIXME)\b(?!\(#\d+\))'
         exclude_types: [markdown]
         exclude: '^\.pre-commit-config\.yaml$'
+  # README.md's disclosure of LLM use, checked at the commit-msg stage so that
+  # the commit being made counts.
+  - repo: https://github.com/regulad/pre-commit-hooks
+    rev: 83c4096bab50ff8a30ba19959f888e1ace0119b3  # frozen: v0.4.1
+    hooks:
+      - id: ai-usage-disclosure
